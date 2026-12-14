@@ -17,8 +17,9 @@ top-level directory of this repository.
 namespace MzPeak::Util {
 
 // Forward declarations.
-class Executor;
 class Batch;
+class Cache;
+class Executor;
 
 /******************************************************************************/
 using Column = MzPeak::Schema::Column;
@@ -45,6 +46,11 @@ public:
    * Return true if the given column is in the slice.
    */
   bool has_column(const Column&) const;
+
+  /**
+   * Return an estimate of how many bytes of memory this slice is using.
+   */
+  std::size_t size() const;
 
   /**
    * Return the raw array for the given field.
@@ -125,8 +131,9 @@ public:
   template <typename T> void non_null(const std::optional<Column>&, std::vector<T>&);
 
 private:
-  friend class MzPeak::Util::Executor;
   friend class MzPeak::Util::Batch;
+  friend class MzPeak::Util::Cache;
+  friend class MzPeak::Util::Executor;
 
   /// Constructor.
   Slice(const std::vector<Column>&);
