@@ -16,29 +16,52 @@ top-level directory of this repository.
 namespace MzPeak {
 
 /******************************************************************************/
+struct Spectrum::Impl {
+  Impl(uint64_t index,
+       std::shared_ptr<Util::Manager> manager,
+       uint8_t ms_level,
+       std::optional<double> scan_time)
+      : index_(index)
+      , manager_(manager)
+      , ms_level_(ms_level)
+      , scan_time_(scan_time)
+      , scans_()
+      , mz_()
+      , intensity_()
+  {
+  }
+
+  uint64_t index_;
+  std::shared_ptr<Util::Manager> manager_;
+  uint8_t ms_level_;
+  std::optional<double> scan_time_;
+
+  std::optional<Metadata::Scans> scans_;
+  std::vector<double> mz_;
+  std::vector<float> intensity_;
+};
+
+/******************************************************************************/
 Spectrum::Spectrum(uint64_t index,
                    std::shared_ptr<Util::Manager> manager,
-                   std::shared_ptr<Data::Signals> data,
+                   std::shared_ptr<Data::Signals> signals,
                    const Metadata::Spectra::Metadata& metadata,
-                   const std::vector<Data::ArrayIndex::Dimension>& dims,
-                   std::unique_ptr<Util::Slice> slice)
-    : index_(index)
-    , manager_(std::move(manager))
-    , mz_()
-    , intensity_()
-    , ms_level_(metadata.ms_level.value_or(0))
-    , scan_time_(metadata.scan_time)
-    , scans_()
+                   std::shared_ptr<Util::Slice> slice)
+    : impl_(std::make_unique<Impl>(index,
+                                   std::move(manager),
+                                   metadata.ms_level.value_or(0),
+                                   metadata.scan_time))
 {
   Data::Encoding::Decoder<double> decoder(
-      std::move(data), std::move(slice),
-      Util::DeltaEstimator<double>(metadata.delta_model));
+      signals, std::move(slice), Util::DeltaEstimator<double>(metadata.delta_model));
 
-  for (auto& dim : dims) {
+  /// FIXME: This needs to be generic somehow.
+
+  for (auto& dim : signals->dimensions()) {
     if (dim.array_type == Schema::PSI::ArrayType::Mz) {
-      decoder.decimal(dim, mz_);
+      decoder.decimal(dim, impl_->mz_);
     } else if (dim.array_type == Schema::PSI::ArrayType::Intensity) {
-      decoder.decimal(dim, intensity_);
+      decoder.decimal(dim, impl_->intensity_);
     } else {
       // FIXME: should we throw an exception here?
       continue;
@@ -47,25 +70,28 @@ Spectrum::Spectrum(uint64_t index,
 }
 
 /******************************************************************************/
-const std::vector<double>& Spectrum::mz() const { return mz_; }
+Spectrum::~Spectrum() = default;
 
 /******************************************************************************/
-const std::vector<float>& Spectrum::intensity() const { return intensity_; }
+const std::vector<double>& Spectrum::mz() const { return impl_->mz_; }
 
 /******************************************************************************/
-uint8_t Spectrum::ms_level() const { return ms_level_; }
+const std::vector<float>& Spectrum::intensity() const { return impl_->intensity_; }
+
+/******************************************************************************/
+uint8_t Spectrum::ms_level() const { return impl_->ms_level_; }
 
 /******************************************************************************/
 double Spectrum::scan_time()
 {
-  if (scan_time_.has_value()) {
-    return scan_time_.value();
+  if (impl_->scan_time_.has_value()) {
+    return impl_->scan_time_.value();
   } else {
     auto raw = scans().raw();
 
     if (!raw.scan_start_time.empty()) {
-      scan_time_ = raw.scan_start_time.front();
-      return scan_time_.value();
+      impl_->scan_time_ = raw.scan_start_time.front();
+      return impl_->scan_time_.value();
     } else {
       return {};
     }
@@ -77,19 +103,20 @@ const Metadata::Scans& Spectrum::scans()
 {
   using namespace Schema;
 
-  if (scans_.has_value()) {
-    return scans_.value();
+  if (impl_->scans_.has_value()) {
+    return impl_->scans_.value();
   } else {
-    auto file = manager_->find_file(EntityType::Spectrum, DataKind::Type::Scans);
+    auto file =
+        impl_->manager_->find_file(EntityType::Spectrum, DataKind::Type::Scans);
 
-    if (file == manager_->files().end()) {
+    if (file == impl_->manager_->files().end()) {
       // No scans.
-      scans_ = Metadata::Scans();
-      return scans_.value();
+      impl_->scans_ = Metadata::Scans();
+      return impl_->scans_.value();
     }
 
-    scans_ = Metadata::Scans(manager_->parquet(*file), index_);
-    return scans_.value();
+    impl_->scans_ = Metadata::Scans(impl_->manager_->parquet(*file), impl_->index_);
+    return impl_->scans_.value();
   }
 }
 

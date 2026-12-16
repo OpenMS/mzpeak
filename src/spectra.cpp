@@ -7,60 +7,78 @@ top-level directory of this repository.
 */
 
 #include <memory>
-#include <ranges>
 
 #include "mzpeak/data/signals.h"
 #include "mzpeak/metadata/spectra.h"
 #include "mzpeak/spectra.h"
 #include "mzpeak/spectrum.h"
-#include "mzpeak/util/slice.h"
 
 namespace MzPeak {
 
 /******************************************************************************/
-std::vector<Data::ArrayIndex::Dimension> initial_dims(const Data::Signals& data)
+static const std::set<Schema::PSI::ArrayType> default_array_set = {
+    Schema::PSI::ArrayType::Mz, Schema::PSI::ArrayType::Intensity};
+
+/******************************************************************************/
+class Spectra::Impl final {
+public:
+  Impl(std::shared_ptr<Util::Manager> manager,
+       std::shared_ptr<Util::Parquet> parquet)
+      : manager_(std::move(manager))
+      , signals_(std::make_shared<Data::Signals>(manager_, std::move(parquet)))
+      , metadata_(manager_)
+  {
+    signals_->dimensions(default_array_set);
+  }
+
+  std::shared_ptr<Util::Manager> manager_;
+  std::shared_ptr<Data::Signals> signals_;
+  Metadata::Spectra metadata_;
+};
+
+/******************************************************************************/
+const std::set<Schema::PSI::ArrayType>& Spectra::default_arrays()
 {
-  // These are the dimensions we'll project by default.
-  std::vector<Data::ArrayIndex::Dimension> dims =
-      data.array_index()->dimensions() | std::views::filter([](auto& d) {
-        return d.array_type == Schema::PSI::ArrayType::Mz ||
-               d.array_type == Schema::PSI::ArrayType::Intensity;
-      }) |
-      std::ranges::to<std::vector<Data::ArrayIndex::Dimension>>();
-
-  // Sort so that arrays with buffer priority come first.
-  std::ranges::sort(dims, [](auto& a, auto& b) {
-    return a.array_type < b.array_type && a.buffer_priority > b.buffer_priority;
-  });
-
-  // Remove duplicates (on buffer priority).
-  const auto to_erase = std::ranges::unique(dims, [](const auto& a, const auto& b) {
-    return a.array_type == b.array_type;
-  });
-
-  dims.erase(to_erase.begin(), to_erase.end());
-  return dims;
+  return default_array_set;
 }
 
 /******************************************************************************/
-Spectra::Spectra(std::unique_ptr<Data::Signals> data,
-                 std::shared_ptr<Util::Manager> manager)
-    : EnumerableProxy(data->record_count())
-    , data_(std::move(data))
-    , manager_(std::move(manager))
-    , metadata_(std::make_shared<Metadata::Spectra>(manager_))
-    , default_dims_(initial_dims(*data_))
+Spectra::Spectra(std::shared_ptr<Util::Manager> manager,
+                 std::shared_ptr<Util::Parquet> parquet)
+    : EnumerableProxy()
+    , impl_(std::make_unique<Impl>(std::move(manager), std::move(parquet)))
 {
+  resize(impl_->signals_->record_count());
 }
 
 /******************************************************************************/
-Spectrum Spectra::fetch(uint64_t index)
-{
-  std::unique_ptr<Util::Slice> slice =
-      data_->select(default_dims_, data_->index().eq(index));
+Spectra::~Spectra() = default;
 
-  const Metadata::Spectra::Metadata& md = metadata_->get(index);
-  return Spectrum(index, manager_, data_, md, default_dims_, std::move(slice));
+/******************************************************************************/
+const std::vector<Data::ArrayIndex::Dimension>& Spectra::dimensions() const
+{
+  return impl_->signals_->dimensions();
+}
+
+/******************************************************************************/
+void Spectra::dimensions(const std::vector<Data::ArrayIndex::Dimension>& dims)
+{
+  impl_->signals_->dimensions(dims);
+}
+
+/******************************************************************************/
+std::shared_ptr<Spectrum> Spectra::fetch(uint64_t index)
+{
+  auto slice = impl_->signals_->fetch(index);
+
+  if (!slice.has_value()) {
+    throw InvalidIteratorError("no spectrum with ID: " + std::to_string(index));
+  }
+
+  const Metadata::Spectra::Metadata& md = impl_->metadata_.get(index);
+
+  return std::shared_ptr<Spectrum>(new Spectrum(
+      index, impl_->manager_, impl_->signals_, md, std::move(slice.value())));
 }
 
 } // namespace MzPeak

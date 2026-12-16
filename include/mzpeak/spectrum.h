@@ -34,7 +34,7 @@ class Spectra;
 class Spectrum final {
 public:
   /// Destructor.
-  ~Spectrum() = default;
+  ~Spectrum();
 
   /**
    * Mass-to-charge values.
@@ -76,17 +76,11 @@ protected:
            std::shared_ptr<Util::Manager>,
            std::shared_ptr<Data::Signals>,
            const Metadata::Spectra::Metadata&,
-           const std::vector<Data::ArrayIndex::Dimension>&,
-           std::unique_ptr<Util::Slice>);
+           std::shared_ptr<Util::Slice>);
 
 private:
-  uint64_t index_;
-  std::shared_ptr<Util::Manager> manager_;
-  std::vector<double> mz_;
-  std::vector<float> intensity_;
-  uint8_t ms_level_;
-  std::optional<double> scan_time_;
-  std::optional<Metadata::Scans> scans_;
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
 };
 
 } // namespace MzPeak

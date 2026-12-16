@@ -26,7 +26,7 @@ BOOST_AUTO_TEST_CASE(can_get_array_index)
   BOOST_TEST((entry != mzpeak.files().end()));
 
   auto parquet = mzpeak.manager()->parquet(*entry);
-  Data::Signals data(std::move(parquet));
+  Data::Signals data(mzpeak.manager(), std::move(parquet));
   std::shared_ptr<Data::ArrayIndex> index(data.array_index());
 
   BOOST_TEST(index->prefix() == "point");
@@ -77,7 +77,7 @@ BOOST_AUTO_TEST_CASE(can_read_mz_array)
 
   auto parquet = mzpeak.manager()->parquet(*entry);
 
-  Data::Signals data(std::move(parquet));
+  Data::Signals data(mzpeak.manager(), std::move(parquet));
 
   auto index_field = data.column("spectrum_index");
   auto mz_column = data.column("mz");
