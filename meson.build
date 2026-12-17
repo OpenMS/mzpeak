@@ -116,6 +116,13 @@ install_headers([
 # Sub-projects:
 numpress = subproject('msnumpress')
 
+cxx23_generator = declare_dependency()
+
+if host_machine.system() == 'darwin'
+  cxx23_generator_proj = subproject('generator')
+  cxx23_generator = cxx23_generator_proj.get_variable('dep')
+endif
+
 # Library and executable targets:
 include = include_directories('include')
 
@@ -140,6 +147,7 @@ deps = [
                required : true),
 
     numpress.get_variable('msnumpres_cpp_lib_so'),
+    cxx23_generator,
 ]
 
 libmzpeak_so = library(
