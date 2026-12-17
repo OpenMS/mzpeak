@@ -41,11 +41,13 @@ public:
    * @param id_column The column that contains record IDs.
    * @param projection Which columns to fetch.
    * @param max_size The maximum size of the cache.
+   * @param per_record_estimate The estimated size for each record.
    */
   Cache(std::shared_ptr<Parquet> parquet,
         const Schema::Column& id_column,
         const Projection& projection,
-        std::size_t max_size);
+        std::size_t max_size,
+        std::size_t per_record_estimate);
 
   /// Destructor.
   ~Cache();

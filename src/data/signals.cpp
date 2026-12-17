@@ -22,6 +22,9 @@ top-level directory of this repository.
 namespace MzPeak::Data {
 
 /******************************************************************************/
+static constexpr std::size_t estimated_rec_size = 1024 * 1024;
+
+/******************************************************************************/
 class Signals::Impl final {
 public:
   Impl(std::shared_ptr<Util::Manager> manager,
@@ -31,7 +34,8 @@ public:
       , cache_(parquet_,
                id_column(),
                Util::Projection{},
-               manager->signal_data_cache_size())
+               manager->signal_data_cache_size(),
+               estimated_rec_size)
   {
   }
 

@@ -17,6 +17,10 @@ directory of this repository.
 namespace MzPeak::Util {
 
 /******************************************************************************/
+static constexpr std::size_t min_cache_size = 10 * 1024 * 1024;
+static constexpr std::size_t min_per_rec_size = 1024 * 1024;
+
+/******************************************************************************/
 class Cache::Impl final {
 public:
   /// Cache type.
@@ -36,13 +40,17 @@ public:
   Impl(std::shared_ptr<Parquet> parquet,
        const Schema::Column& id_column,
        const Projection& projection,
-       std::size_t max_size)
+       std::size_t max_size,
+       std::size_t per_record_estimate)
       : parquet_(std::move(parquet))
       , id_column_(id_column)
       , projection_(projection)
-      , max_size_(std::max(max_size, 10ul * 1024ul * 1024ul))
-      , estimated_size_{}
+      , max_size_(max_size)
+      , per_record_estimate_(per_record_estimate)
+      , size_{}
   {
+    max_size_ = std::max(max_size_, min_cache_size);
+    per_record_estimate_ = std::max(per_record_estimate_, min_per_rec_size);
   }
 
   /// Fetch a record, possibly making a query.
@@ -67,7 +75,7 @@ public:
   void clear()
   {
     cache_.clear();
-    estimated_size_ = 0;
+    size_ = 0;
   }
 
 private:
@@ -75,7 +83,8 @@ private:
   Schema::Column id_column_;
   Projection projection_;
   std::size_t max_size_;
-  std::size_t estimated_size_;
+  std::size_t per_record_estimate_;
+  std::size_t size_;
   cache_t cache_;
 };
 
@@ -98,7 +107,7 @@ std::optional<Cache::value_t> Cache::Impl::get(recid_t id)
   if (loc == cache_.end()) return {};
 
   auto res = std::move(loc->second);
-  estimated_size_ -= res->size();
+  size_ -= res->size();
   cache_.erase(loc);
   return res;
 }
@@ -113,20 +122,17 @@ std::optional<Cache::value_t> Cache::Impl::load(recid_t id)
   recid_t min_id = id;
   recid_t max_id = id;
 
-  if (cache_.empty() || estimated_size_ == 0) {
-    /// FIXME: What's a good number here?
-    max_id = id + 5;
-  } else if (estimated_size_ < max_size_) {
-    std::size_t bytes_per_rec = estimated_size_ / cache_.size();
-    std::size_t avail_bytes = max_size_ - estimated_size_;
+  if (cache_.empty() || size_ == 0 || size_ >= max_size_) {
+    clear();
+    max_id = min_id + (max_size_ / per_record_estimate_);
+  } else {
+    per_record_estimate_ = std::max(size_ / cache_.size(), min_per_rec_size);
+    std::size_t avail_bytes = max_size_ - size_;
 
-    if (avail_bytes != 0) {
-      std::size_t avail_recs = avail_bytes / bytes_per_rec;
+    if (avail_bytes >= per_record_estimate_) {
+      std::size_t avail_recs = avail_bytes / per_record_estimate_;
       if (avail_recs > 1) max_id = id + avail_recs;
     }
-  } else {
-    /// FIXME: maybe clear the cache and then move forward?  Or at
-    /// least delete N existing records from the cache.
   }
 
   Projection projection(projection_);
@@ -163,7 +169,7 @@ void Cache::Impl::insert(const Batch& batch)
 
     if (auto existing = cache_.find(loc.rec_id); existing != cache_.end()) {
       // N.B. We may have read part of a record from another batch.
-      estimated_size_ -= existing->second->size();
+      size_ -= existing->second->size();
       slice = existing->second;
     } else {
       slice = std::shared_ptr<Slice>(new Slice(projection_.get()));
@@ -174,7 +180,7 @@ void Cache::Impl::insert(const Batch& batch)
       slice->append(column, ary);
     }
 
-    estimated_size_ += slice->size();
+    size_ += slice->size();
     cache_[loc.rec_id] = slice;
   }
 }
@@ -235,9 +241,10 @@ void Cache::Impl::projection(const Projection& p)
 Cache::Cache(std::shared_ptr<Parquet> parquet,
              const Schema::Column& id_column,
              const Projection& projection,
-             std::size_t max_size)
+             std::size_t max_size,
+             std::size_t per_record_estimate)
     : impl_(std::make_unique<Impl>(
-          std::move(parquet), id_column, projection, max_size))
+          std::move(parquet), id_column, projection, max_size, per_record_estimate))
 {
 }
 
