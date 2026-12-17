@@ -219,45 +219,6 @@ class __manual_lifetime<_T&&> {
 
 struct use_allocator_arg {};
 
-namespace ranges {
-
-template <typename _Rng, typename _Allocator = use_allocator_arg>
-struct elements_of {
-    explicit constexpr elements_of(_Rng&& __rng) noexcept
-    requires std::is_default_constructible_v<_Allocator>
-    : __range(static_cast<_Rng&&>(__rng))
-    {}
-
-    constexpr elements_of(_Rng&& __rng, _Allocator&& __alloc) noexcept
-    : __range((_Rng&&)__rng), __alloc((_Allocator&&)__alloc) {}
-
-    constexpr elements_of(elements_of&&) noexcept = default;
-
-    constexpr elements_of(const elements_of &) = delete;
-    constexpr elements_of &operator=(const elements_of &) = delete;
-    constexpr elements_of &operator=(elements_of &&) = delete;
-
-    constexpr _Rng&& get() noexcept {
-        return static_cast<_Rng&&>(__range);
-    }
-
-    constexpr _Allocator get_allocator() const noexcept {
-        return __alloc;
-    }
-
-private:
-    [[no_unique_address]] _Allocator __alloc; // \expos
-    _Rng && __range; // \expos
-};
-
-template <typename _Rng>
-elements_of(_Rng &&) -> elements_of<_Rng>;
-
-template <typename _Rng, typename Allocator>
-elements_of(_Rng &&, Allocator&&) -> elements_of<_Rng, Allocator>;
-
-} // namespace ranges
-
 template <typename _Alloc>
 static constexpr bool __allocator_needs_to_be_stored =
     !std::allocator_traits<_Alloc>::is_always_equal::value ||
@@ -468,7 +429,7 @@ struct __generator_promise_base
     template <std::ranges::range _Rng, typename _Allocator>
     __yield_sequence_awaiter<generator<_Ref, std::remove_cvref_t<_Ref>, _Allocator>>
     yield_value(std::ranges::elements_of<_Rng, _Allocator> && __x) {
-        return [](allocator_arg_t, _Allocator alloc, auto && __rng) -> generator<_Ref, std::remove_cvref_t<_Ref>, _Allocator> {
+        return [](allocator_arg_t, _Allocator, auto && __rng) -> generator<_Ref, std::remove_cvref_t<_Ref>, _Allocator> {
             for(auto && e: __rng)
                 co_yield static_cast<decltype(e)>(e);
         }(std::allocator_arg, __x.get_allocator(), std::forward<_Rng>(__x.get()));
@@ -671,7 +632,7 @@ class generator<_Ref, _Value, use_allocator_arg> {
     using __promise_base = __generator_promise_base<_Ref>;
 public:
 
-    generator() noexcept 
+    generator() noexcept
         : __promise_(nullptr)
         , __coro_()
         , __started_(false)
