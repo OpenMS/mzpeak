@@ -6,6 +6,7 @@ directory of this repository.
 
 */
 
+#include <algorithm>
 #include <memory>
 
 #include "mzpeak/util/batch.h"
@@ -39,7 +40,7 @@ public:
       : parquet_(std::move(parquet))
       , id_column_(id_column)
       , projection_(projection)
-      , max_size_(max_size)
+      , max_size_(std::max(max_size, 10ul * 1024ul * 1024ul))
       , estimated_size_{}
   {
   }

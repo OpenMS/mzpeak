@@ -30,6 +30,9 @@ std::pair<std::size_t, std::size_t> range_to_request(std::size_t cache_size,
                                                      std::size_t record_size,
                                                      std::size_t index_wanted)
 {
+  // Ensure a minimum cache size.
+  cache_size = std::max(cache_size, record_size);
+
   // How many records are in each batch?
   const std::size_t batch_size = cache_size / record_size;
 
