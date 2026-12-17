@@ -19,21 +19,26 @@
           in
           f pkgs system
         );
+
     in
     {
       packages = each (
-        pkgs: system: {
+        pkgs: system:
+        let
+          stdenvClang = pkgs.overrideCC pkgs.stdenv pkgs.llvmPackages_23.clang;
+        in
+        {
           default = self.packages.${system}.mzpeak;
 
           mzpeak = pkgs.callPackage nix/package.nix {
             # Override clang on macOS:
-            stdenv = if pkgs.stdenv.isDarwin then pkgs.overrideCC pkgs.stdenv pkgs.clang_22 else pkgs.stdenv;
+            stdenv = if pkgs.stdenv.hostPlatform.isDarwin then stdenvClang else pkgs.stdenv;
           };
 
           # Always use clang.
-          mzpeak_clang = self.packages.${system}.mzpeak.override (_: {
-            stdenv = pkgs.overrideCC pkgs.stdenv pkgs.clang_22;
-          });
+          mzpeak_clang = pkgs.callPackage nix/package.nix {
+            stdenv = stdenvClang;
+          };
 
           # Build dependencies with debugging symbols.
           mzpeak_debug = self.packages.${system}.mzpeak.override (_: {
@@ -53,7 +58,7 @@
         let
           shell =
             mzpeak:
-            pkgs.mkShell {
+            (pkgs.mkShell.override { stdenv = mzpeak.stdenv; }) {
               name = "mzpeak shell";
               hardeningDisable = [ "fortify" ];
               inputsFrom = [ mzpeak ];
@@ -65,6 +70,7 @@
             };
         in
         {
+          clang = shell self.packages.${system}.mzpeak_clang;
           default = shell self.packages.${system}.default;
           debug = shell self.packages.${system}.mzpeak_debug;
         }
