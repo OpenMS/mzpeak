@@ -29,7 +29,7 @@ BOOST_AUTO_TEST_CASE(can_read_spectra)
       BOOST_TEST((spectra.size() == 48));
 
       auto spectrum = spectra[0];
-      auto mz = spectrum.mz();
+      auto mz = spectrum->mz();
 
       auto tolerance = boost::test_tools::tolerance(0.001);
 
@@ -54,7 +54,7 @@ BOOST_AUTO_TEST_CASE(can_read_spectra)
         BOOST_TEST_REQUIRE(mz[i] > mz[i - 1]);
       }
 
-      auto intensity = spectrum.intensity();
+      auto intensity = spectrum->intensity();
       BOOST_TEST_REQUIRE((intensity.size() == mz.size()));
       BOOST_TEST_REQUIRE(intensity[0] == 0.0, tolerance);
       BOOST_TEST_REQUIRE(intensity[1] == 1938.12, tolerance);
@@ -63,8 +63,8 @@ BOOST_AUTO_TEST_CASE(can_read_spectra)
       BOOST_TEST_REQUIRE(intensity[9] == 1422.17, tolerance);
       BOOST_TEST_REQUIRE(intensity[intensity.size() - 1] == 0.0, tolerance);
 
-      BOOST_TEST_REQUIRE(spectrum.ms_level() == 1u);
-      BOOST_TEST_REQUIRE(spectrum.scan_time() == 0.004935, tolerance);
+      BOOST_TEST_REQUIRE(spectrum->ms_level() == 1u);
+      BOOST_TEST_REQUIRE(spectrum->scan_time() == 0.004935, tolerance);
     }
   };
 

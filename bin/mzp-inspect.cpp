@@ -209,9 +209,9 @@ int dump_spectra(MzPeak::Index& index,
   std::size_t end = std::min(spectra.size(), ids.value().second + 1);
 
   for (std::size_t spectrum_index : std::views::iota(begin, end)) {
-    const auto& spectrum = spectra[spectrum_index];
-    const auto& mz = spectrum.mz();
-    const auto& intensity = spectrum.intensity();
+    const auto spectrum = spectra[spectrum_index];
+    const auto& mz = spectrum->mz();
+    const auto& intensity = spectrum->intensity();
 
     for (std::size_t row : std::views::iota(0ul, mz.size())) {
       std::println("{},{:.5f},{:.5f}", spectrum_index, mz[row], intensity[row]);

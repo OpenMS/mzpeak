@@ -12,21 +12,23 @@ directory of this repository.
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <utility>
 
 #include "mzpeak/exception.h"
+#include "mzpeak/util/compat.h" // IWYU pragma: keep
 
 namespace MzPeak::Util {
 
 template <typename T, typename V = T>
-class EnumerableProxy : public std::ranges::view_interface<EnumerableProxy<T>> {
+class EnumerableProxy : public std::ranges::view_interface<EnumerableProxy<T, V>> {
 public:
   /// The iterator type.
   class Iterator {
   public:
     using difference_type = std::ptrdiff_t;
-    using value_type = V;
+    using value_type = T;
 
     /// Constructor for a valid iterator.
     Iterator(std::size_t n, EnumerableProxy<T, V>* owner)
@@ -92,14 +94,26 @@ public:
     bool operator==(const Iterator& other) const { return n_ == other.n_; }
 
     /// Dereference operator.
-    value_type operator*() const
+    const value_type& operator*() const
     {
+      auto dereference = [](auto&& v) -> const value_type& {
+        using VT = std::decay_t<decltype(v)>;
+
+        if constexpr (std::is_same_v<value_type, VT>) {
+          return v;
+        } else if constexpr (std::is_same_v<std::shared_ptr<value_type>, VT>) {
+          return *v;
+        } else {
+          static_assert(false_type<T, VT>, "incompatible types");
+        }
+      };
+
       if (cache_.has_value() && cache_->first == n_) {
-        return cache_->second;
+        return dereference(cache_->second);
       } else if (owner_ != nullptr) {
         auto* self = const_cast<Iterator*>(this);
         self->cache_ = std::make_pair<>(n_, self->owner_->fetch(n_));
-        return cache_->second;
+        return dereference(cache_->second);
       } else {
         throw InvalidIteratorError("attempt to dereference an invalid iterator");
       }
@@ -108,7 +122,7 @@ public:
   private:
     std::size_t n_;
     EnumerableProxy<T, V>* owner_;
-    std::optional<std::pair<std::size_t, value_type>> cache_;
+    std::optional<std::pair<std::size_t, V>> cache_;
   };
 
   // Ensure the iterator is correctly defined.

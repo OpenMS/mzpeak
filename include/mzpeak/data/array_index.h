@@ -201,7 +201,7 @@ public:
   std::vector<Dimension> dimensions() const;
 
   /**
-   * Convert an array index entry into a Group::Field;
+   * Convert an array index entry into a Schema::Column.
    */
   std::optional<Schema::Column> entry_column(const Schema::GroupMap&, const Entry&);
 

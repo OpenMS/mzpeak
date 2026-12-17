@@ -9,9 +9,11 @@ top-level directory of this repository.
 #include <arrow/record_batch.h>
 #include <memory>
 #include <parquet/arrow/reader.h>
+#include <print>
 
 #include "mzpeak/data/array_index.h"
 #include "mzpeak/data/signals.h"
+#include "mzpeak/util/cache.h"
 #include "mzpeak/util/executor.h"
 #include "mzpeak/util/planner.h"
 #include "mzpeak/util/projection.h"
@@ -20,17 +22,50 @@ top-level directory of this repository.
 namespace MzPeak::Data {
 
 /******************************************************************************/
-struct Signals::Impl {
-  Impl(std::shared_ptr<Util::Parquet> parquet)
+static constexpr std::size_t estimated_rec_size = 1024 * 1024;
+
+/******************************************************************************/
+class Signals::Impl final {
+public:
+  Impl(std::shared_ptr<Util::Manager> manager,
+       std::shared_ptr<Util::Parquet> parquet)
       : parquet_(std::move(parquet))
       , array_index_(parse_array_index())
+      , cache_(parquet_,
+               id_column(),
+               Util::Projection{},
+               manager->signal_data_cache_size(),
+               estimated_rec_size)
   {
   }
 
   std::shared_ptr<ArrayIndex> parse_array_index() const;
 
+  /// Return the primary key column.
+  Schema::Column id_column() const;
+
+  /// Update the projected dimensions.
+  void dimensions(const std::vector<Data::ArrayIndex::Dimension>&);
+
+  /// Access the list of projected dimensions.
+  const std::vector<Data::ArrayIndex::Dimension>& dimensions() const
+  {
+    return dims_;
+  }
+
+  /// Fetch a record from the cache.
+  std::optional<std::shared_ptr<Util::Slice>> fetch(int64_t pkey)
+  {
+    return cache_.fetch(pkey);
+  }
+
+public:
   std::shared_ptr<Util::Parquet> parquet_;
   std::shared_ptr<ArrayIndex> array_index_;
+
+private:
+  std::vector<Data::ArrayIndex::Dimension> dims_;
+  Util::Cache cache_;
 };
 
 /******************************************************************************/
@@ -61,8 +96,46 @@ std::shared_ptr<ArrayIndex> Signals::Impl::parse_array_index() const
 }
 
 /******************************************************************************/
-Signals::Signals(std::shared_ptr<Util::Parquet> parquet)
-    : impl_(std::make_unique<Impl>(std::move(parquet)))
+void Signals::Impl::dimensions(const std::vector<Data::ArrayIndex::Dimension>& dims)
+{
+  Util::Projection proj;
+  const auto& groups = parquet_->groups();
+
+  for (const auto& dim : dims) {
+    for (const auto& entry : dim.entries) {
+      if (auto col = array_index_->entry_column(*groups, entry); col.has_value()) {
+        proj.project(col.value());
+      } else {
+        /// FIXME: Should warn or throw error?
+        std::println(stderr, "failed to project column for entry: {}",
+                     entry.array_name);
+      }
+    }
+  }
+
+  dims_ = dims;
+  cache_.projection(proj);
+}
+
+/******************************************************************************/
+Schema::Column Signals::Impl::id_column() const
+{
+  auto entity_type = array_index_->entity_type();
+  auto field_name = entity_type.index_column_name();
+  auto index_field = parquet_->field(array_index_->prefix(), field_name);
+
+  if (!index_field.has_value()) {
+    throw InvalidFormatError("parquet file is missing the index column: " +
+                             field_name);
+  }
+
+  return index_field.value();
+}
+
+/******************************************************************************/
+Signals::Signals(std::shared_ptr<Util::Manager> manager,
+                 std::shared_ptr<Util::Parquet> parquet)
+    : impl_(std::make_unique<Impl>(std::move(manager), std::move(parquet)))
 {
 }
 
@@ -103,6 +176,41 @@ std::size_t Signals::record_count() const
 }
 
 /******************************************************************************/
+const std::vector<Data::ArrayIndex::Dimension>& Signals::dimensions() const
+{
+  return impl_->dimensions();
+}
+
+/******************************************************************************/
+void Signals::dimensions(const std::vector<Data::ArrayIndex::Dimension>& dims)
+{
+  impl_->dimensions(dims);
+}
+
+/******************************************************************************/
+void Signals::dimensions(const std::set<Schema::PSI::ArrayType>& arrays)
+{
+  std::vector<Data::ArrayIndex::Dimension> dims =
+      impl_->array_index_->dimensions() |
+      std::views::filter([&](auto& d) { return arrays.contains(d.array_type); }) |
+      std::ranges::to<std::vector<Data::ArrayIndex::Dimension>>();
+
+  // Sort so that arrays with buffer priority come first.
+  std::ranges::sort(dims, [](auto& a, auto& b) {
+    if (a.array_type == b.array_type) return a.buffer_priority > b.buffer_priority;
+    return a.array_type < b.array_type;
+  });
+
+  // Remove duplicates (on buffer priority).
+  const auto to_erase = std::ranges::unique(dims, [](const auto& a, const auto& b) {
+    return a.array_type == b.array_type;
+  });
+
+  dims.erase(to_erase.begin(), to_erase.end());
+  impl_->dimensions(dims);
+}
+
+/******************************************************************************/
 std::optional<Schema::Column> Signals::column(std::string_view name) const
 {
   return impl_->parquet_->field(impl_->array_index_->prefix(), name);
@@ -123,50 +231,9 @@ std::optional<Schema::Column> Signals::column(const ArrayIndex::Dimension& dim,
 }
 
 /******************************************************************************/
-const std::shared_ptr<Schema::GroupMap>& Signals::groups() const
+std::optional<std::shared_ptr<Util::Slice>> Signals::fetch(int64_t primary_key)
 {
-  return impl_->parquet_->groups();
-}
-
-/******************************************************************************/
-Util::Query::Builder Signals::index() const
-{
-  auto entity_type = impl_->array_index_->entity_type();
-  auto field_name = entity_type.index_column_name();
-  auto index_field = column(field_name);
-
-  if (!index_field.has_value()) {
-    throw InvalidFormatError("parquet file is missing the index column: " +
-                             field_name);
-  }
-
-  return Util::Query::Builder(index_field.value());
-}
-
-/******************************************************************************/
-std::unique_ptr<Util::Slice>
-Signals::select(const std::vector<ArrayIndex::Dimension>& projection,
-                const Util::Query& query)
-{
-  Util::Projection columns;
-
-  for (const auto& dim : projection) {
-    for (const auto& entry : dim.entries) {
-      if (!entry.needed_for_decoding()) continue;
-
-      auto field =
-          impl_->array_index_->entry_column(*impl_->parquet_->groups(), entry);
-      if (!field.has_value()) {
-        throw InvalidFormatError("array entry not present in schema: " + entry.name);
-      } else {
-        columns.project(field.value());
-      }
-    }
-  }
-
-  auto plan = impl_->parquet_->plan(query);
-  Util::Executor executor = impl_->parquet_->executor(columns);
-  return executor.execute(query, plan);
+  return impl_->fetch(primary_key);
 }
 
 } // namespace MzPeak::Data

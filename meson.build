@@ -46,6 +46,7 @@ lib_sources = [
   'src/util/algorithm.cpp',
   'src/util/arrow.cpp',
   'src/util/batch.cpp',
+  'src/util/cache.cpp',
   'src/util/decoders.cpp',
   'src/util/executor.cpp',
   'src/util/index.cpp',
@@ -94,6 +95,7 @@ install_headers([
   'include/mzpeak/util/algorithm.h',
   'include/mzpeak/util/arrow.h',
   'include/mzpeak/util/batch.h',
+  'include/mzpeak/util/cache.h',
   'include/mzpeak/util/compat.h',
   'include/mzpeak/util/decoders.h',
   'include/mzpeak/util/delta_estimator.h',
@@ -113,6 +115,13 @@ install_headers([
 
 # Sub-projects:
 numpress = subproject('msnumpress')
+
+cxx23_generator = declare_dependency()
+
+if host_machine.system() == 'darwin'
+  cxx23_generator_proj = subproject('generator')
+  cxx23_generator = cxx23_generator_proj.get_variable('dep')
+endif
 
 # Library and executable targets:
 include = include_directories('include')
@@ -138,6 +147,7 @@ deps = [
                required : true),
 
     numpress.get_variable('msnumpres_cpp_lib_so'),
+    cxx23_generator,
 ]
 
 libmzpeak_so = library(

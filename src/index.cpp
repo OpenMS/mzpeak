@@ -66,10 +66,7 @@ Spectra Index::spectra(SpectraSource source) const
     throw InvalidFormatError("missing file spectra file: " + file_name);
   }
 
-  std::unique_ptr<Data::Signals> data =
-      std::make_unique<Data::Signals>(manager_->parquet(*data_it));
-
-  return Spectra(std::move(data), manager_);
+  return Spectra(manager_, manager_->parquet(*data_it));
 }
 
 /******************************************************************************/

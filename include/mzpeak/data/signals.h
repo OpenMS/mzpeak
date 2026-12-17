@@ -9,11 +9,11 @@ top-level directory of this repository.
 #pragma once
 
 #include <arrow/array.h>
+#include <set>
 
 #include "mzpeak/data/array_index.h"
-#include "mzpeak/schema/group.h"
+#include "mzpeak/util/manager.h"
 #include "mzpeak/util/parquet.h"
-#include "mzpeak/util/query.h"
 
 namespace MzPeak::Data {
 
@@ -23,7 +23,7 @@ namespace MzPeak::Data {
 class Signals {
 public:
   /// Constructor.
-  Signals(std::shared_ptr<Util::Parquet> parquet);
+  Signals(std::shared_ptr<Util::Manager>, std::shared_ptr<Util::Parquet>);
 
   /// Destructor.
   ~Signals();
@@ -39,17 +39,19 @@ public:
   std::size_t record_count() const;
 
   /**
-   * Return a query builder for the index column.
-   *
-   * Useful for index-based queries such as `index().eq(n)`.
+   * Access the list of projected dimensions.
    */
-  Util::Query::Builder index() const;
+  const std::vector<Data::ArrayIndex::Dimension>& dimensions() const;
 
   /**
-   * Execute a query, projecting the requested dimensions.
+   * Set which dimensions are returned from queries.
    */
-  std::unique_ptr<Util::Slice> select(const std::vector<ArrayIndex::Dimension>&,
-                                      const Util::Query&);
+  void dimensions(const std::vector<Data::ArrayIndex::Dimension>&);
+
+  /**
+   * Set which dimensions are returned from queries.
+   */
+  void dimensions(const std::set<Schema::PSI::ArrayType>&);
 
   /**
    * Low-level interface for accessing a column given its name.
@@ -73,13 +75,12 @@ public:
                                        Schema::BufferFormat) const;
 
   /**
-   * Low-level interface for accessing the schema encoded as a map of
-     Group objects.
+   * Return data for a record give its ID.
    */
-  const std::shared_ptr<Schema::GroupMap>& groups() const;
+  std::optional<std::shared_ptr<Util::Slice>> fetch(int64_t);
 
 private:
-  struct Impl;
+  class Impl;
   std::unique_ptr<Impl> impl_;
 };
 

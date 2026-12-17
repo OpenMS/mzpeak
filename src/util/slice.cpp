@@ -20,6 +20,7 @@ public:
   Impl(const std::vector<Column>& fields)
       : fields_(fields)
       , arrays_()
+      , size_{}
   {
   }
 
@@ -31,6 +32,7 @@ public:
 
   std::vector<Column> fields_;
   std::map<Group::index_type, std::shared_ptr<Slice::Raw>> arrays_;
+  std::size_t size_;
 };
 
 /******************************************************************************/
@@ -52,6 +54,9 @@ bool Slice::has_column(const Column& column) const
 }
 
 /******************************************************************************/
+std::size_t Slice::size() const { return impl_->size_; }
+
+/******************************************************************************/
 std::shared_ptr<Slice::Raw> Slice::raw(const Column& field)
 {
   auto it = impl_->arrays_.find(impl_->key(field));
@@ -68,6 +73,10 @@ std::shared_ptr<Slice::Raw> Slice::raw(const Column& field)
 /******************************************************************************/
 void Slice::append(const Column& field, std::shared_ptr<arrow::Array> array)
 {
+  for (const auto& buffer : array->data()->buffers) {
+    if (buffer != nullptr) impl_->size_ += static_cast<std::size_t>(buffer->size());
+  }
+
   auto it = impl_->arrays_.find(impl_->key(field));
 
   if (it == impl_->arrays_.end()) {

@@ -8,41 +8,53 @@ top-level directory of this repository.
 
 #pragma once
 
+#include <set>
+#include <vector>
+
 #include "mzpeak/spectrum.h"
 #include "mzpeak/util/enumerable_proxy.h"
 
 // Forward declarations:
-namespace MzPeak::Data {
-class Signals;
-} // namespace MzPeak::Data
-
 namespace MzPeak::Util {
 class Manager;
-}
-
-namespace MzPeak::Metadata {
-class Spectra;
-}
+class Parquet;
+} // namespace MzPeak::Util
 
 namespace MzPeak {
 
 /**
  * Access all spectra in a MzPeak file.
  */
-class Spectra final : public Util::EnumerableProxy<Spectrum> {
+class Spectra final
+    : public Util::EnumerableProxy<Spectrum, std::shared_ptr<Spectrum>> {
 public:
+  /**
+   * Return the default set of arrays that are fetched for each spectra.
+   */
+  static const std::set<Schema::PSI::ArrayType>& default_arrays();
+
   /// Low-level constructor from a Parquet file.
-  explicit Spectra(std::unique_ptr<Data::Signals>, std::shared_ptr<Util::Manager>);
+  explicit Spectra(std::shared_ptr<Util::Manager>, std::shared_ptr<Util::Parquet>);
+
+  /// Destructor.
+  ~Spectra();
+
+  /**
+   * Access the list of projected dimensions.
+   */
+  const std::vector<Data::ArrayIndex::Dimension>& dimensions() const;
+
+  /**
+   * Set which dimensions are loaded from data files.
+   */
+  void dimensions(const std::vector<Data::ArrayIndex::Dimension>&);
 
 private:
-  // Internal data access.
-  std::shared_ptr<Data::Signals> data_;
-  std::shared_ptr<Util::Manager> manager_;
-  std::shared_ptr<Metadata::Spectra> metadata_;
-  std::vector<Data::ArrayIndex::Dimension> default_dims_;
+  class Impl;
+  std::unique_ptr<Impl> impl_;
 
   // Function to fetch a specific spectrum.
-  Spectrum fetch(uint64_t);
+  std::shared_ptr<Spectrum> fetch(uint64_t);
 };
 
 } // namespace MzPeak
